@@ -27,7 +27,7 @@ dialog{border:0;border-radius:14px;width:min(490px,94%);color:inherit;padding:24
 <div class="row"><label>Drawing ID<input id="key" maxlength="70" required placeholder="E-201"></label><label>Revision<input id="rev" required maxlength="70" placeholder="A"></label><label>PDF page<input id="page" min="1" type="number" value="1"></label></div>
 <small id="prior"></small>
 <label>Real width of the full image in metres<input id="span" type="number" min="0" step="any" placeholder="Leave blank to measure pixels"></label>
-<label>Wire strokes<select id="mode"><option value="blue">Blue lines</option><option value="color">Any saturated color</option><option value="dark">Dark lines • review every candidate</option></select></label>
+<label>Wire strokes<select id="mode"><option value="auto">Auto • colored paths and dark fallback</option><option value="blue">Blue lines</option><option value="color">Any saturated color</option><option value="dark">Dark lines • review every candidate</option></select></label>
 <p class="muted" id="sampleInfo">Automatically scans for circled symbols, colored crosshair lights and stroked S switches. Review new matches after import. Sampling is optional.</p>
 <p class="notice" id="err" hidden></p>
 <div class="bar"><button type="button" onclick="$('upload').close()">Cancel</button><button class="primary" id="submit">Analyze and save</button></div></form></dialog>
@@ -45,7 +45,7 @@ const calls=new Map();
 function invoke(op,p={},id=0){
  return new Promise((resolve,reject)=>{
   if(!engine){
-   engine=new Worker('engine.js?v=2');
+   engine=new Worker('engine.js?v=3');
    engine.onmessage=({data:m})=>{
     const q=calls.get(m.key);if(!q)return;
     calls.delete(m.key);
@@ -64,7 +64,7 @@ async function downloadTable(type){
   if(type==='database'){saveFile(new Blob([await invoke('database')]),'PlanCount.sqlite3');return}
   let values=data[type];if(!values.length)return toast('No rows to export.');
   const quote=x=>{let s=String(x??'');if(typeof x==='string'&&/^\s*[=+\-@]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
-  let cols=Object.keys(values[0]),rows=[cols,...values.map(x=>cols.map(c=>x[c]))];
+  let cols=[...new Set(values.flatMap(x=>Object.keys(x)))],rows=[cols,...values.map(x=>cols.map(c=>Array.isArray(x[c])?JSON.stringify(x[c]):x[c]))];
   saveFile(new Blob(['\ufeff',rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv'}),type+'-'+data.rev.id+'.csv');
  }catch(e){toast(e.message)}
 }
@@ -105,8 +105,8 @@ async function prepare(p){
  }
  if(Math.min(canvas.width,canvas.height)<100)throw Error('Choose a larger drawing.');
  p.source='PDF text';
- if(!words.some(w=>codePattern.test(w[0]))){
-  p.source='OCR';words=[];
+ if(!words.some(w=>codePattern.test(w[0])||/\b(?:CIRCUIT|CKT|CCT|LP|LDB|PP|DB)\s*[-:#]?\s*\d/i.test(w[0]))){
+  p.source='OCR';
   try{
    if(!ocrPromise)ocrPromise=getOCR();
    let timeout;
@@ -115,7 +115,7 @@ async function prepare(p){
     let result=await Promise.race([reading,new Promise((_,fail)=>timeout=setTimeout(()=>fail(Error('OCR timeout')),35000))]);
     for(let {text,bbox:b,confidence} of result.data.words){
      let t=text.replace(/[–—]/g,'-').replace(/^[|([]+|[|)\]]+$/g,'');
-     if(codePattern.test(t))words.push([t,Math.round((b.x0+b.x1)/2),Math.round((b.y0+b.y1)/2),confidence/100])
+     if(t)words.push([t,Math.round((b.x0+b.x1)/2),Math.round((b.y0+b.y1)/2),confidence/100])
     }
    }finally{clearTimeout(timeout)}
   }catch(e){console.warn('Text reader unavailable',String(e));ocrPromise=null;p.source='Shape reader'}
@@ -178,7 +178,7 @@ function paint(pos){
  let g=el.getContext('2d');g.drawImage(img,0,0);
  function outline(d,active){
   let c=d.state==='Rejected'?'#c23535':highlight(d);g.strokeStyle=c;g.fillStyle=c+'20';g.lineWidth=active?6:3;
-  if(d.kind==='Wire'){g.beginPath();g.moveTo(d.x,d.y);g.lineTo(d.x2,d.y2);g.lineWidth=active?11:6;g.globalAlpha=active?.9:.55;g.stroke();g.globalAlpha=1}
+  if(d.kind==='Wire'){g.beginPath();g.moveTo(d.x,d.y);if(d.path){for(let p of d.path)g.lineTo(...p)}else g.lineTo(d.x2,d.y2);g.lineWidth=active?11:6;g.globalAlpha=active?.9:.55;g.stroke();g.globalAlpha=1}
   else{let w=d.kind==='Circuit'?d.r*1.6:d.r+4,h=d.kind==='Circuit'?d.r*.75:w;g.fillRect(d.x-w,d.y-h,w*2,h*2);g.strokeRect(d.x-w,d.y-h,w*2,h*2);
    if(active){g.strokeStyle='#102639';g.setLineDash([9,6]);g.lineWidth=3;g.strokeRect(d.x-w-9,d.y-h-9,w*2+18,h*2+18);g.setLineDash([])}
   }
@@ -194,8 +194,11 @@ function detail(){
  $('detail').innerHTML='<div class="crop"><canvas id="preview" width="570" height="250"></canvas></div><div class="bar"><h3>'+esc(d.kind)+' #'+d.id+'</h3><span class="tag '+(d.state==='Review'?'wait':d.state==='Rejected'?'dim':'')+'">'+d.state+'</span></div><p class="'+(d.state==='Review'?'why':'')+'">'+esc(desc)+'</p><small>Position '+d.x+', '+d.y+' px · '+(isWire?'Length '+round(d.px*(data.rev.span/data.rev.width||1))+(data.rev.span?' m':' px'):'Match score '+round(d.score))+'</small>'+
  '<div class="row"><select id="category" aria-label="Type" '+(locked||isWire?'disabled':'')+'>'+kinds.filter(k=>isWire?k==='Wire':k!=='Wire').map(k=>'<option '+(k===d.kind?'selected':'')+'>'+k+'</option>').join('')+'</select><input id="label" aria-label="Label" placeholder="Label" maxlength="50" value="'+esc(d.label)+'" '+(locked?'disabled':'')+'></div>'+
  (locked?'<small>Archived revision • Read only</small>':'<div class="row"><button onclick="decide(\'Rejected\')">Exclude</button><button class="primary" onclick="decide(\'Accepted\')">Accept & save</button></div>'+(d.state!=='Review'?'<button class="mini" onclick="decide(\'Review\')">Send to review</button>':''));
- let g=$('preview').getContext('2d'),s=Math.min(570/(Math.abs(d.x2-d.x)+180),250/(Math.abs(d.y2-d.y)+110));
- g.fillStyle='#fff';g.fillRect(0,0,570,250);g.translate(285,125);g.scale(s,s);g.drawImage(img,-(d.x+d.x2)/2,-(d.y+d.y2)/2);
+ let xs=(d.path||[[d.x],[d.x2]]).map(p=>p[0]),ys=d.path?d.path.map(p=>p[1]):[d.y,d.y2];
+ let left=Math.min(...xs),right=Math.max(...xs),topY=Math.min(...ys),bottom=Math.max(...ys);
+ let g=$('preview').getContext('2d'),s=Math.min(570/(right-left+180),250/(bottom-topY+110));
+ g.fillStyle='#fff';g.fillRect(0,0,570,250);g.translate(285,125);g.scale(s,s);g.translate(-(left+right)/2,-(topY+bottom)/2);g.drawImage(img,0,0);
+ if(d.path){g.beginPath();for(let p of d.path)g.lineTo(...p);g.lineWidth=3/s;g.strokeStyle='#167a69aa';g.stroke()}
 }
 function focusItem(d){selected=d;marks=true;render();let b=$('board'),s=$('sheet').clientWidth/img.width;b.scrollLeft=(d.x+d.x2)*s/2-b.clientWidth/2;b.scrollTop=(d.y+d.y2)*s/2-b.clientHeight/2}
 $('next').onclick=()=>{let list=data.items.filter(i=>i.state==='Review');focusItem(list[(list.indexOf(selected)+1)%list.length])}
@@ -248,8 +251,11 @@ $('sheet').onpointerup=e=>{
  if(!tool){
  let best=45,found;
  for(let d of data.items){if(d.state==='Rejected')continue;
- let u=d.x2-d.x,v=d.y2-d.y,t=Math.max(0,Math.min(1,((x-d.x)*u+(y-d.y)*v)/(u*u+v*v||1)));
- let dist=Math.hypot(d.x+u*t-x,d.y+v*t-y)+(d.kind==='Wire'?26:0);
+ let pts=d.path||[[d.x,d.y],[d.x2,d.y2]],dist=Infinity;
+ for(let i=1;i<pts.length;i++){
+  let [a,b]=pts[i-1],u=pts[i][0]-a,v=pts[i][1]-b,t=Math.max(0,Math.min(1,((x-a)*u+(y-b)*v)/(u*u+v*v||1)));
+  dist=Math.min(dist,Math.hypot(a+u*t-x,b+v*t-y)+(d.kind==='Wire'?26:0));
+ }
  if(dist<best){best=dist;found=d}}
  if(found)focusItem(found);return
  }
@@ -277,6 +283,7 @@ function openForm(box){
  $('form').reset();$('err').hidden=true;$('pickFile').hidden=!!box;$('pickFile').required=!box;$('key').readOnly=!!box;$('page').disabled=!!box;
  $('uploadTitle').textContent=box?'Rescan with sample':'Import drawing';
  $('sampleInfo').textContent=box?'Rescans use '+templates.length+' selected sample(s). Previous manual corrections stay with the original revision.':'Automatically scans for circled symbols, colored crosshair lights and stroked S switches. Review new matches after import. Sampling is optional.';
+ if(!box)$('mode').value='auto';
  if(box){$('key').value=data.rev.sheet;$('rev').value=data.rev.revision+'-rescan';$('mode').value=data.rev.mode;$('page').value=data.rev.page;$('span').value=data.rev.span||''}
  $('key').oninput();$('upload').showModal();
 }

@@ -27,3 +27,9 @@ Results are estimates. Complex routes, repeated labels, walls, legends and poor 
 - [PlanCount.zip](PlanCount.zip) includes the desktop Python source, browser build source, examples and integration tests. Extract the archive, install the desktop dependencies as described in its README and run python build_web.py to regenerate the web build.
 
 To run the published files locally, serve the repository root with python -m http.server 8000 and visit http://localhost:8000 in a recent desktop browser.
+
+## Automatic routing
+
+Use **Import drawing** and leave wire strokes on **Auto**. PlanCount checks colored lines and chains of short dashes, then tries dark strokes if it finds no colored routes. Use **Dark lines** to inspect monochrome layers explicitly. Inspect the highlighted routes under Items. Dashed connections can represent switching relationships. Only accept a route as cable when the drawing supports that interpretation. Path lengths follow the traced bends. Enter a known sheet width for scaled measurements.
+
+PDF text and OCR can supply circuit references such as CKT #17, LP-1/12 and DB-A-06. Verify panel references and ambiguous labels against the schedule. Without readable IDs, the program cannot establish the number of electrical circuits from switching arcs alone. Reimport older scans under a new revision to use this detector.
