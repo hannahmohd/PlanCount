@@ -28,7 +28,7 @@ dialog{border:0;border-radius:14px;width:min(490px,94%);color:inherit;padding:24
 <small id="prior"></small>
 <label>Real width of the full image in metres<input id="span" type="number" min="0" step="any" placeholder="Leave blank to measure pixels"></label>
 <label>Wire strokes<select id="mode"><option value="blue">Blue lines</option><option value="color">Any saturated color</option><option value="dark">Dark lines • review every candidate</option></select></label>
-<p class="muted" id="sampleInfo">Default symbols are a circled cross for a light and a circled S for a switch. Use Sample light or Sample switch after import to teach a different shape.</p>
+<p class="muted" id="sampleInfo">Automatically scans for circled symbols, colored crosshair lights and stroked S switches. Review new matches after import. Sampling is optional.</p>
 <p class="notice" id="err" hidden></p>
 <div class="bar"><button type="button" onclick="$('upload').close()">Cancel</button><button class="primary" id="submit">Analyze and save</button></div></form></dialog>
 <dialog id="demos"><h2>Office lighting • E-101</h2><p>Two fictional plans with a 40 m full sheet width. Revision B has a blurred light, a changed wire and added and removed symbols.</p><p>Download <a href="E-101-A.pdf" download>Revision A</a> or <a href="E-101-B.pdf" download>Revision B</a> and import under a new drawing ID for a fresh test.</p><div class="bar"><button onclick="$('demos').close()">Close</button><button class="primary" id="loadDemo">Open demo</button></div></dialog>
@@ -45,7 +45,7 @@ const calls=new Map();
 function invoke(op,p={},id=0){
  return new Promise((resolve,reject)=>{
   if(!engine){
-   engine=new Worker('engine.js');
+   engine=new Worker('engine.js?v=2');
    engine.onmessage=({data:m})=>{
     const q=calls.get(m.key);if(!q)return;
     calls.delete(m.key);
@@ -276,7 +276,7 @@ function openForm(box){
  rescan=box?data.rev.id:null;templates=box?[...JSON.parse(data.rev.templates),box]:[];
  $('form').reset();$('err').hidden=true;$('pickFile').hidden=!!box;$('pickFile').required=!box;$('key').readOnly=!!box;$('page').disabled=!!box;
  $('uploadTitle').textContent=box?'Rescan with sample':'Import drawing';
- $('sampleInfo').textContent=box?'Rescans use '+templates.length+' selected sample(s). Previous manual corrections stay with the original revision.':'Defaults are a circled cross and circled S. Use the drawing tools after import to sample other symbols.';
+ $('sampleInfo').textContent=box?'Rescans use '+templates.length+' selected sample(s). Previous manual corrections stay with the original revision.':'Automatically scans for circled symbols, colored crosshair lights and stroked S switches. Review new matches after import. Sampling is optional.';
  if(box){$('key').value=data.rev.sheet;$('rev').value=data.rev.revision+'-rescan';$('mode').value=data.rev.mode;$('page').value=data.rev.page;$('span').value=data.rev.span||''}
  $('key').oninput();$('upload').showModal();
 }

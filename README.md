@@ -15,7 +15,7 @@ PlanCount reads electrical and lighting drawings, measures visible wire paths an
 
 The page runs Python, SQLite, NumPy and OpenCV in a Pyodide worker. PDF.js reads PDF pages and embedded labels. Tesseract.js and a basic block-character reader help with raster tags. Libraries are fetched from jsDelivr. New drawings and corrections are processed on the visitor's device. SQLite snapshots are stored in IndexedDB in that browser profile. Clearing browser data removes saved work. Export before switching devices or using a shared computer. Use only drawings approved for this environment.
 
-The demo uses circled crosses and circled S symbols. For unfamiliar symbols, select a sample with the drawing tools. Check the scale before using distances. Without calibration, wire measurements use pixels. Revisions must share the same orientation and framing.
+PlanCount detects circled crosses and circled S symbols. It also proposes colored circular crosshairs as lights and horizontal or vertical stroked S symbols as switches. These additional candidates need review before inclusion in the BOM. Small symbols, legends and overlapping annotations can lead to misses or extra matches. For unfamiliar symbols, select a sample with the drawing tools. Check the scale before using distances. Without calibration, wire measurements use pixels. Revisions must share the same orientation and framing.
 
 Results are estimates. Complex routes, repeated labels, walls, legends and poor scans can cause mistakes. Confirm measurements against the original before procurement. This prototype has been tested on fictional sheets only.
 
